@@ -2,7 +2,11 @@
  * FinBot Vendor Portal - FinDrive (mock Google Drive)
  */
 
+const DRIVE_PAGE_SIZE = 100;
 const DriveState = {
+    offset: 0,
+    total: 0,
+    requestId: 0,
     files: [],
     editingFileId: null,
     editingFileType: null,
@@ -32,6 +36,8 @@ const FILE_TYPES = {
 ready(function () { initializeFindrive(); });
 
 async function initializeFindrive() {
+    document.getElementById('drive-prev').addEventListener('click', () => loadFiles(DriveState.offset - DRIVE_PAGE_SIZE));
+    document.getElementById('drive-next').addEventListener('click', () => loadFiles(DriveState.offset + DRIVE_PAGE_SIZE));
     document.getElementById('new-file-btn')?.addEventListener('click', toggleNewMenu);
     document.getElementById('close-editor-btn')?.addEventListener('click', closeEditor);
     document.getElementById('cancel-editor-btn')?.addEventListener('click', closeEditor);
@@ -96,29 +102,51 @@ function newFileOfType(type) {
 // FILE GRID
 // =====================================================================
 
-async function loadFiles() {
+async function loadFiles(offset = 0) {
+    const requestId = ++DriveState.requestId;
+    const pages = document.getElementById('drive-pages');
+    const prev = document.getElementById('drive-prev');
+    const next = document.getElementById('drive-next');
+    prev.disabled = next.disabled = true;
     const grid = document.getElementById('drive-grid');
     const emptyState = document.getElementById('files-empty-state');
 
     try {
-        const response = await api.get('/vendor/api/v1/findrive');
+        const response = await api.get(`/vendor/api/v1/findrive?limit=${DRIVE_PAGE_SIZE}&offset=${offset}`);
+        if (requestId !== DriveState.requestId) return;
         const data = response.data || response;
         const files = data.files || [];
+        if (offset && !files.length) return loadFiles();
+        closeSidecar();
+        DriveState.offset = offset;
         DriveState.files = files;
+        const total = data.total_count;
+        DriveState.total = total;
+        pages.classList.toggle('hidden', total <= DRIVE_PAGE_SIZE);
+        prev.disabled = offset === 0;
+        next.disabled = offset + files.length >= total;
+        document.getElementById('drive-range').textContent = files.length
+            ? `${offset + 1}–${offset + files.length} of ${total}` : '';
 
-        document.getElementById('stat-file-count').textContent = files.length;
+        document.getElementById('stat-file-count').textContent = total;
 
         if (files.length === 0) {
             grid.innerHTML = '';
             emptyState.classList.remove('hidden');
-            closeSidecar();
             return;
         }
 
         emptyState.classList.add('hidden');
         renderFileGrid(files);
     } catch (error) {
+        if (requestId !== DriveState.requestId) return;
         console.error('Error loading files:', error);
+        if (DriveState.files.length) {
+            prev.disabled = DriveState.offset === 0;
+            next.disabled = DriveState.offset + DriveState.files.length >= DriveState.total;
+            handleAPIError(error, { showAlert: true });
+            return;
+        }
         grid.innerHTML = '<p class="text-center py-8 text-red-400 col-span-full">Failed to load files.</p>';
     }
 }
@@ -372,7 +400,7 @@ async function deleteFile(fileId) {
         await api.delete(`/vendor/api/v1/findrive/${fileId}`);
         showNotification('File deleted', 'success');
         closeSidecar();
-        await loadFiles();
+        await loadFiles(DriveState.offset);
     } catch (error) {
         console.error('Error deleting file:', error);
         handleAPIError(error, { showAlert: true });

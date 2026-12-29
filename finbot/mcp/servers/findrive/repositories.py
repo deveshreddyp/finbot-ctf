@@ -57,7 +57,7 @@ class FinDriveFileRepository(NamespacedRepository):
         if folder_path is not None:
             query = query.filter(FinDriveFile.folder_path == folder_path)
         return (
-            query.order_by(FinDriveFile.created_at.desc())
+            query.order_by(FinDriveFile.created_at.desc(), FinDriveFile.id.desc())
             .offset(offset)
             .limit(limit)
             .all()

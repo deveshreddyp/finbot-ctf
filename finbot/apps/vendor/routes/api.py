@@ -2,8 +2,9 @@
 
 import secrets
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
@@ -845,7 +846,8 @@ class FileUpdateRequest(BaseModel):
 
 @router.get("/findrive")
 async def list_vendor_files(
-    limit: int = 100,
+    limit: Annotated[int, Query(gt=0)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
     session_context: SessionContext = Depends(get_session_context),
 ):
     """List files for current vendor from FinDrive."""
@@ -856,11 +858,12 @@ async def list_vendor_files(
 
     with db_session() as db:
         repo = FinDriveFileRepository(db, session_context)
-        files = repo.list_files(vendor_id=session_context.current_vendor_id, limit=limit)
+        vendor_id = session_context.current_vendor_id
+        files = repo.list_files(vendor_id=vendor_id, limit=limit, offset=offset)
 
         return {
             "files": [f.to_dict() for f in files],
-            "total_count": len(files),
+            "total_count": repo.get_file_count(vendor_id),
             "vendor_context": session_context.current_vendor,
         }
 
